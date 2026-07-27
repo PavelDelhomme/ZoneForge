@@ -24,7 +24,7 @@ jobs:
         run: node scripts/check-upstream.mjs
       - name: Create/update tracking issue
         if: hashFiles('upstream-report.md') != ''
-        uses: peter-evans/create-issue-from-file@v5
+        uses: peter-evans/create-issue-from-file@v6
         with:
           title: Upstream API/SDK watch report
           content-filepath: upstream-report.md
