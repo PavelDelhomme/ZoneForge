@@ -166,25 +166,42 @@ up-preprod: env-check ## Stack préprod Docker (images buildées, project dédi�
 	@sleep 5
 	@$(MAKE) status
 
-down: env-check ## Arrêter l'infra dev (postgres/redis)
-	$(COMPOSE_DEV) down
-	@echo "✅ infra down"
+down: env-check ## Arrêter TOUT ZoneForge Docker (zoneforge-* + stacks compose)
+	@echo "🛑 ZoneForge down — arrêt de toutes les stacks / conteneurs zoneforge-*"
+	@$(COMPOSE_FULL) down --remove-orphans 2>/dev/null || true
+	@$(COMPOSE_PREPROD) down --remove-orphans 2>/dev/null || true
+	@$(COMPOSE_DEV) down --remove-orphans 2>/dev/null || true
+	@# Filet de sécurité : tout conteneur/projet nommé zoneforge*
+	@ids=$$(docker ps -aq --filter 'name=zoneforge' 2>/dev/null || true); \
+	if [ -n "$$ids" ]; then \
+	  echo "🧹 Conteneurs restants zoneforge-* → stop + rm"; \
+	  docker stop $$ids 2>/dev/null || true; \
+	  docker rm $$ids 2>/dev/null || true; \
+	fi
+	@# Projets compose dont le nom commence par zoneforge
+	@docker compose ls -a --format json 2>/dev/null | \
+	  python3 -c 'import sys,json; data=sys.stdin.read().strip(); \
+projects=json.loads(data) if data else []; \
+[print(p.get("Name","")) for p in (projects if isinstance(projects,list) else [projects]) if str(p.get("Name","")).startswith("zoneforge")]' 2>/dev/null | \
+	  while read -r proj; do \
+	    [ -z "$$proj" ] && continue; \
+	    echo "🧹 compose project $$proj → down"; \
+	    docker compose -p "$$proj" down --remove-orphans 2>/dev/null || true; \
+	  done || true
+	@printf '%s\n' down > "$(MODE_FILE)"
+	@left=$$(docker ps -aq --filter 'name=zoneforge' 2>/dev/null | wc -l | tr -d ' '); \
+	if [ "$$left" = "0" ]; then \
+	  echo "✅ Aucun conteneur zoneforge-* restant"; \
+	else \
+	  echo "⚠️  Il reste $$left conteneur(s) zoneforge-* :"; \
+	  docker ps -a --filter 'name=zoneforge' --format 'table {{.Names}}\t{{.Status}}'; \
+	fi
 
-down-full: env-check ## Arrêter la stack full/prod
-	$(COMPOSE_FULL) down
-	@echo "✅ full/prod down"
+down-full: down ## Alias de down (tout arrêter)
 
-down-preprod: env-check ## Arrêter la préprod
-	$(COMPOSE_PREPROD) down
-	@echo "✅ preprod down"
+down-preprod: down ## Alias de down (tout arrêter)
 
-stop: ## Alias intelligent : down selon le mode courant
-	@mode=$$(bash $(RESOLVE) mode); \
-	case "$$mode" in \
-	  up-full|prod|upgrade-to-prod) $(MAKE) down-full ;; \
-	  up-preprod|preprod|upgrade-to-preprod) $(MAKE) down-preprod ;; \
-	  *) $(MAKE) down ;; \
-	esac
+stop: down ## Alias de down — arrête tout ZoneForge Docker
 
 restart: env-check ## Redémarrer la stack active
 	@echo "🔄 restart mode=$(STACK_MODE)"
