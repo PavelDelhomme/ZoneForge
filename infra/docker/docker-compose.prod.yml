@@ -1,6 +1,13 @@
+# Full stack — build from monorepo root
+# docker compose --env-file .env -f infra/docker/docker-compose.prod.yml up -d --build
+
+name: zoneforge
+
 services:
   postgres:
     image: postgres:16-alpine
+    env_file:
+      - ../../.env
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-zoneforge}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoneforge}
@@ -8,14 +15,16 @@ services:
     volumes:
       - zoneforge_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zoneforge}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    networks: [zoneforge]
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - zoneforge_redis:/data
     healthcheck:
@@ -24,32 +33,35 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    networks: [zoneforge]
 
   api:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.api
+    env_file:
+      - ../../.env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-zoneforge}:${POSTGRES_PASSWORD:-zoneforge}@postgres:5432/${POSTGRES_DB:-zoneforge}?schema=public
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       API_PORT: 4000
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     ports:
-      - "4000:4000"
+      - "${API_PORT:-4000}:4000"
     restart: unless-stopped
+    networks: [zoneforge]
 
   worker:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.worker
+    env_file:
+      - ../../.env
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -57,6 +69,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    networks: [zoneforge]
 
   web:
     build:
@@ -67,8 +80,13 @@ services:
     depends_on:
       - api
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     restart: unless-stopped
+    networks: [zoneforge]
+
+networks:
+  zoneforge:
+    driver: bridge
 
 volumes:
   zoneforge_pg:

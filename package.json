@@ -19,9 +19,11 @@
     "db:migrate": "pnpm --filter @zoneforge/api prisma:migrate",
     "db:seed": "pnpm --filter @zoneforge/api prisma:seed",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "email:recap": "node scripts/send-recap-email.mjs"
   },
   "devDependencies": {
+    "nodemailer": "^6.9.16",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2"
   }

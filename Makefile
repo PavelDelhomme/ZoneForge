@@ -1,6 +1,6 @@
 COMPOSE ?= $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
-COMPOSE_DEV := $(COMPOSE) -f infra/docker/docker-compose.dev.yml
-COMPOSE_PROD := $(COMPOSE) -f infra/docker/docker-compose.prod.yml
+COMPOSE_DEV := $(COMPOSE) --env-file .env -f infra/docker/docker-compose.dev.yml
+COMPOSE_PROD := $(COMPOSE) --env-file .env -f infra/docker/docker-compose.prod.yml
 
 .PHONY: help install env up down logs db-migrate db-seed dev build test lint typecheck bootstrap
 
@@ -13,6 +13,7 @@ help:
 	@echo "  make db-migrate  - prisma migrate"
 	@echo "  make db-seed     - seed admin + templates"
 	@echo "  make test        - unit tests"
+	@echo "  make email-recap - send project recap email (EMAIL_* in .env)"
 	@echo "  make prod-up     - docker compose prod stack"
 
 bootstrap: env install up
@@ -62,6 +63,9 @@ lint:
 
 typecheck:
 	pnpm typecheck
+
+email-recap:
+	pnpm email:recap
 
 prod-up:
 	$(COMPOSE_PROD) up -d --build

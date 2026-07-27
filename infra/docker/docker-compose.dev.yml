@@ -1,26 +1,36 @@
+# Dev infra only — Postgres + Redis
+# Usage: docker compose --env-file ../../.env -f infra/docker/docker-compose.dev.yml up -d
+# (Makefile wraps this)
+
+name: zoneforge-dev
+
 services:
   postgres:
     image: postgres:16-alpine
     container_name: zoneforge-postgres
+    env_file:
+      - ../../.env
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-zoneforge}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoneforge}
       POSTGRES_DB: ${POSTGRES_DB:-zoneforge}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - zoneforge_pg:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-zoneforge}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
     container_name: zoneforge-redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - zoneforge_redis:/data
     healthcheck:
@@ -28,6 +38,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
 volumes:
   zoneforge_pg:

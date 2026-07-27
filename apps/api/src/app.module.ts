@@ -16,12 +16,14 @@ import { DeploymentsModule } from './deployments/deployments.module';
 import { AuditModule } from './audit/audit.module';
 import { HealthController } from './health.controller';
 import { CryptoModule } from './crypto/crypto.module';
+import { MailModule } from './mail/mail.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
     CryptoModule,
+    MailModule,
     AuthModule,
     UsersModule,
     EnvironmentsModule,
