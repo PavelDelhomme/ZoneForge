@@ -29,20 +29,20 @@ make dev           # api :4000 · worker · web :3000
 make up-full
 ```
 
-### Commandes Make (style JobbingTrack)
+### Workflow recommandé
 
-| Commande | Rôle |
-|---|---|
-| `make init` | Première installation |
-| `make up` | Postgres + Redis |
-| `make up-full` | Stack Docker complète (api/worker/web) |
-| `make up-dev` | Infra + migrate/seed → prêt pour `make dev` |
-| `make up-preprod` | Stack préprod Docker |
-| `make upgrade-to-prod` | Switch vers full/prod |
-| `make upgrade-to-dev` | Switch vers infra + apps locales |
-| `make status` / `status-watch` | État des services |
-| `make logs` / `logs-api`… | Logs live (reconnexion auto) |
-| `make down` / `make stop` | Arrêt |
+```bash
+# Option A — hybride (dev quotidien)
+make up-dev && make dev          # terminal 1 : apps
+make status-watch                # terminal 2 : statut live
+make logs                        # terminal 3 : logs postgres/redis
+
+# Option B — 100% Docker
+# (stoppe make dev d'abord si ports 3000/4000 pris)
+make up-full                     # démarre détaché, SANS flood de logs
+make logs                        # terminal 2 : tous les logs ZoneForge
+make status-watch                # terminal 3 : statut live
+```
 
 - UI http://localhost:3000  
 - Swagger http://localhost:4000/api/docs  

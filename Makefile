@@ -112,15 +112,39 @@ up: env-check ## Infra essentielle (postgres + redis)
 	@echo "✅ Infra up. Apps locales : make dev  |  stack complète : make up-full"
 	@$(MAKE) status
 
-up-full: env-check ## Toute la stack Docker (postgres, redis, api, worker, web)
-	@echo "🚀 ZoneForge up-full — stack complète"
+up-full: env-check ## Toute la stack Docker détachée (puis make logs à part)
+	@echo "🚀 ZoneForge up-full — stack Docker complète (détachée)"
+	@if ss -ltn 2>/dev/null | grep -qE ':$(API_PORT)\\b' || ss -ltn 2>/dev/null | grep -qE ':$(WEB_PORT)\\b'; then \
+	  echo "⚠️  Ports $(API_PORT)/$(WEB_PORT) déjà utilisés (souvent make dev)."; \
+	  echo "   Stoppe make dev (Ctrl+C) puis relance: make up-full"; \
+	  exit 1; \
+	fi
 	@$(MAKE) down >/dev/null 2>&1 || true
+	@$(MAKE) down-preprod >/dev/null 2>&1 || true
+	@echo "📦 Build + démarrage (-d, sans follow logs)…"
 	$(COMPOSE_FULL) up -d --build
 	@$(call set-mode,up-full)
-	@echo "⏳ Attente services…"
-	@sleep 5
+	@echo "⏳ Attente health Postgres/Redis…"
+	@for i in 1 2 3 4 5 6 7 8 9 10 11 12; do \
+	  pg=$$($(COMPOSE_FULL) ps postgres --format '{{.Health}}' 2>/dev/null | head -1); \
+	  rd=$$($(COMPOSE_FULL) ps redis --format '{{.Health}}' 2>/dev/null | head -1); \
+	  if [ "$$pg" = "healthy" ] && [ "$$rd" = "healthy" ]; then break; fi; \
+	  sleep 2; \
+	done
+	@echo "🌱 Seed templates/admin (best-effort)…"
+	@$(COMPOSE_FULL) exec -T api sh -c 'pnpm prisma:seed' 2>/dev/null || true
+	@echo "⏳ Attente API…"
+	@for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do \
+	  if curl -sf --max-time 2 http://localhost:$(API_PORT)/api/health >/dev/null; then break; fi; \
+	  sleep 2; \
+	done
 	@$(MAKE) status
-	@echo "✅ up-full OK — http://localhost:$(WEB_PORT) · $(API_URL)/api/docs"
+	@echo ""
+	@echo "✅ up-full détaché — les logs ne s'affichent PAS ici."
+	@echo "   Autre terminal :  make logs"
+	@echo "   Statut live   :  make status-watch"
+	@echo "   UI            :  http://localhost:$(WEB_PORT)"
+	@echo "   API docs      :  http://localhost:$(API_PORT)/api/docs"
 
 up-dev: env-check ## Infra Docker + migrate/seed + prêt pour make dev (hybride)
 	@echo "🚀 ZoneForge up-dev"
@@ -208,23 +232,32 @@ fresh-start: ## down + build + up-full + status
 ps: env-check ## Liste brute des conteneurs (stack active)
 	@$(COMPOSE_ACTIVE) ps -a
 
-status: env-check ## Statut détaillé (conteneurs, health, API)
+status: env-check ## Statut détaillé (conteneurs, health, API, apps locales)
 	@chmod +x $(RESOLVE) $(STATUS_SH) 2>/dev/null || true
-	@COMPOSE_CMD='$(COMPOSE_ACTIVE)' API_URL='$(API_URL)' WEB_PORT='$(WEB_PORT)' \
+	@COMPOSE_CMD='$(COMPOSE_ACTIVE)' API_URL='$(API_URL)' WEB_PORT='$(WEB_PORT)' API_PORT='$(API_PORT)' \
 		STACK_LABEL='$(STACK_LABEL)' STACK_MODE_FILE='$(MODE_FILE)' \
 		EXPECTED_SERVICES='$(EXPECTED_SERVICES)' \
 		bash $(STATUS_SH) || true
 
-status-watch: env-check ## Statut en continu (STATUS_INTERVAL s)
+status-watch: env-check ## Statut en continu style JobbingTrack (ALTSCREEN=1)
 	@chmod +x $(RESOLVE) $(STATUS_WATCH_SH) $(STATUS_SH) 2>/dev/null || true
-	@COMPOSE_CMD='$(COMPOSE_ACTIVE)' API_URL='$(API_URL)' WEB_PORT='$(WEB_PORT)' \
+	@COMPOSE_CMD='$(COMPOSE_ACTIVE)' API_URL='$(API_URL)' WEB_PORT='$(WEB_PORT)' API_PORT='$(API_PORT)' \
 		STACK_LABEL='$(STACK_LABEL)' STACK_MODE_FILE='$(MODE_FILE)' \
 		EXPECTED_SERVICES='$(EXPECTED_SERVICES)' STATUS_INTERVAL='$(STATUS_INTERVAL)' \
+		ALTSCREEN='$${ALTSCREEN:-1}' \
 		bash $(STATUS_WATCH_SH)
 
-logs: env-check ## Logs live api+worker+web (reconnexion auto)
-	@chmod +x $(LOGS_SH) 2>/dev/null || true
-	@COMPOSE_CMD='$(COMPOSE_ACTIVE)' LOG_SERVICES='api worker web' LOG_TAIL='$(LOG_TAIL)' \
+logs: env-check ## Logs live ZoneForge (reconnexion auto) — autre terminal après up-full
+	@chmod +x $(LOGS_SH) $(RESOLVE) 2>/dev/null || true
+	@mode=$$(bash $(RESOLVE) mode); \
+	if [ "$$mode" = "up-full" ] || [ "$$mode" = "upgrade-to-prod" ] || [ "$$mode" = "prod" ] || [ "$$mode" = "up-preprod" ] || [ "$$mode" = "upgrade-to-preprod" ] || [ "$$mode" = "preprod" ]; then \
+	  services=''; \
+	  echo "📋 Logs Docker ZoneForge (tous les services) — Ctrl+C pour quitter"; \
+	else \
+	  services='postgres redis'; \
+	  echo "📋 Logs infra Docker (postgres/redis) — apps locales = terminal make dev"; \
+	fi; \
+	COMPOSE_CMD='$(COMPOSE_ACTIVE)' LOG_SERVICES="$$services" LOG_TAIL='$(LOG_TAIL)' \
 		LOG_WAIT='$(LOG_WAIT)' STACK_LABEL='$(STACK_LABEL)' bash $(LOGS_SH)
 
 logs-all: env-check ## Logs live tous les services

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Affiche l'état de la stack ZoneForge (dev / preprod / prod).
-# Usage : COMPOSE_CMD="docker compose ..." API_URL=... WEB_PORT=... scripts/status.sh
+# Affiche l'état ZoneForge (Docker + apps locales en mode up-dev).
 set -uo pipefail
 
 COMPOSE_CMD="${COMPOSE_CMD:?COMPOSE_CMD requis}"
 API_URL="${API_URL:-http://localhost:4000}"
 WEB_PORT="${WEB_PORT:-3000}"
+API_PORT="${API_PORT:-4000}"
 LABEL="${STACK_LABEL:-ZoneForge}"
 MODE_FILE="${STACK_MODE_FILE:-}"
-SERVICES_CSV="${EXPECTED_SERVICES:-postgres,redis}"
+MODE="$( [ -n "$MODE_FILE" ] && [ -f "$MODE_FILE" ] && cat "$MODE_FILE" || echo up )"
 COMPACT="${COMPACT:-0}"
 NO_FOOTER="${NO_FOOTER:-0}"
 
@@ -24,44 +24,68 @@ ko()   { echo -e "  ${RED}✗${RESET} $*"; }
 warn() { echo -e "  ${YELLOW}!${RESET} $*"; }
 
 run_compose() {
-  # Évite eval + $* (casse les {{.Field}} et quotes du format compose)
   # shellcheck disable=SC2086
   $COMPOSE_CMD "$@"
 }
 
-IFS=',' read -r -a SERVICES <<< "$SERVICES_CSV"
+port_open() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn 2>/dev/null | grep -qE ":${port}\\b"
+    return
+  fi
+  curl -sf --max-time 1 "http://127.0.0.1:${port}" >/dev/null 2>&1
+}
+
+http_ok() {
+  curl -sf --max-time 3 "$1" >/dev/null 2>&1
+}
+
+is_full_mode() {
+  case "$MODE" in
+    up-full|prod|upgrade-to-prod|up-preprod|preprod|upgrade-to-preprod) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_hybrid_mode() {
+  case "$MODE" in
+    up-dev|upgrade-to-dev|up) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 echo ""
 echo -e "${CYAN}${LABEL} — statut${RESET}"
-if [ -n "$MODE_FILE" ] && [ -f "$MODE_FILE" ]; then
-  echo -e "${DIM}mode: $(cat "$MODE_FILE")${RESET}"
-fi
+echo -e "${DIM}mode: ${MODE}${RESET}"
 echo ""
 
-echo "── Conteneurs ──"
+# ── Docker ──
+echo "── Conteneurs Docker ──"
 if ! run_compose ps -a --format 'table {{.Service}}\t{{.Name}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null; then
-  ko "Impossible de lister les conteneurs (docker compose disponible ?)"
-  exit 1
+  ko "Impossible de lister les conteneurs"
+else
+  echo ""
 fi
-echo ""
 
-echo "── Services attendus ──"
-RUNNING=0
-EXPECTED=${#SERVICES[@]}
+DOCKER_SERVICES=(postgres redis)
+if is_full_mode; then
+  DOCKER_SERVICES=(postgres redis api worker web)
+fi
 
-for svc in "${SERVICES[@]}"; do
-  [ -z "$svc" ] && continue
+echo "── Services Docker ──"
+DOCKER_UP=0
+DOCKER_EXPECTED=${#DOCKER_SERVICES[@]}
+for svc in "${DOCKER_SERVICES[@]}"; do
   state=$(run_compose ps -a "$svc" --format '{{.State}}' 2>/dev/null | head -1 || true)
   status=$(run_compose ps -a "$svc" --format '{{.Status}}' 2>/dev/null | head -1 || true)
   health=$(run_compose ps -a "$svc" --format '{{.Health}}' 2>/dev/null | head -1 || true)
-
   if [ -z "$state" ]; then
     ko "$svc — absent"
     continue
   fi
-
   if [ "$state" = "running" ]; then
-    RUNNING=$((RUNNING + 1))
+    DOCKER_UP=$((DOCKER_UP + 1))
     extra=""
     [ -n "$health" ] && [ "$health" != " " ] && extra=" · health: $health"
     ok "$svc — $status$extra"
@@ -69,51 +93,107 @@ for svc in "${SERVICES[@]}"; do
     ko "$svc — $status (état: $state)"
   fi
 done
-
-echo ""
-echo -e "  → ${RUNNING}/${EXPECTED} services en cours d'exécution"
+echo -e "  → ${DOCKER_UP}/${DOCKER_EXPECTED} conteneurs up"
 echo ""
 
+# ── Apps locales (mode hybride up / up-dev) ──
+if is_hybrid_mode; then
+  echo "── Apps locales (make dev) ──"
+  LOCAL_UP=0
+  if port_open "$API_PORT" && http_ok "${API_URL%/}/api/health"; then
+    ok "api — listening :${API_PORT} · health OK"
+    LOCAL_UP=$((LOCAL_UP + 1))
+  elif port_open "$API_PORT"; then
+    warn "api — port :${API_PORT} ouvert mais /api/health KO"
+  else
+    ko "api — down (lance: make dev)"
+  fi
+
+  if port_open "$WEB_PORT"; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:${WEB_PORT}" || echo 000)
+    if [ "$code" = "200" ] || [ "$code" = "304" ]; then
+      ok "web — listening :${WEB_PORT} · HTTP $code"
+      LOCAL_UP=$((LOCAL_UP + 1))
+    else
+      warn "web — port :${WEB_PORT} · HTTP $code"
+      LOCAL_UP=$((LOCAL_UP + 1))
+    fi
+  else
+    ko "web — down (lance: make dev)"
+  fi
+
+  # worker n'expose pas de port — on détecte un process nest/tsx worker si possible
+  if pgrep -af 'apps/worker|@zoneforge/worker|zoneforge-worker' 2>/dev/null | grep -vq "pgrep"; then
+    ok "worker — process local détecté"
+    LOCAL_UP=$((LOCAL_UP + 1))
+  else
+    # si api+web up, worker est souvent dans le même pnpm -r
+    if [ "$LOCAL_UP" -ge 2 ]; then
+      warn "worker — non détecté explicitement (souvent lancé via make dev)"
+    else
+      ko "worker — down"
+    fi
+  fi
+  echo -e "  → ${LOCAL_UP}/3 apps locales sondées"
+  echo ""
+fi
+
+# ── API health (toujours) ──
 echo "── API ──"
 HEALTH_URL="${API_URL%/}/api/health"
-if curl -sf --max-time 5 "$HEALTH_URL" >/tmp/zoneforge-health.json 2>/dev/null; then
+if http_ok "$HEALTH_URL"; then
   ok "API joignable — $HEALTH_URL"
   if [ "$COMPACT" != "1" ]; then
-    if command -v python3 >/dev/null 2>&1; then
-      python3 -m json.tool /tmp/zoneforge-health.json 2>/dev/null | sed 's/^/    /' || cat /tmp/zoneforge-health.json
-    else
-      sed 's/^/    /' /tmp/zoneforge-health.json
-    fi
+    curl -sf --max-time 3 "$HEALTH_URL" | sed 's/^/    /' || true
   fi
 else
   ko "API injoignable — $HEALTH_URL"
-  if echo ",${SERVICES_CSV}," | grep -q ',api,'; then
-    warn "Stack apps attendue — attendez le build ou: make logs-api"
+  if is_full_mode; then
+    warn "Stack Docker : make logs-api  ou  attendez le démarrage"
   else
-    warn "Mode infra (postgres/redis) — lancez make up-full ou make dev pour l'API"
+    warn "Mode hybride : make up && make dev"
   fi
 fi
-rm -f /tmp/zoneforge-health.json
 echo ""
 
 if [ "$NO_FOOTER" = "1" ]; then
-  exit 0
+  # exit 0 si infra docker OK ; pour hybrid aussi si API up
+  if is_full_mode; then
+    [ "$DOCKER_UP" -eq "$DOCKER_EXPECTED" ] && http_ok "$HEALTH_URL"
+  else
+    [ "$DOCKER_UP" -ge 2 ] && http_ok "$HEALTH_URL"
+  fi
+  exit $?
 fi
 
 echo "── Accès ──"
-echo "  Web : http://localhost:${WEB_PORT}"
-echo "  API : ${API_URL}/api/docs"
-echo "  Health : ${HEALTH_URL}"
+echo "  Web     : http://localhost:${WEB_PORT}"
+echo "  API     : ${API_URL}/api/docs"
+echo "  Health  : ${HEALTH_URL}"
 echo ""
-echo "── Surveillance ──"
-echo "  make status-watch   statut en continu"
-echo "  make logs           logs apps (api/worker/web)"
-echo "  make logs-all       tous les services"
-echo "  make logs-api|worker|web|db|redis"
+echo "── Ops ──"
+echo "  make status-watch   statut live"
+if is_full_mode; then
+  echo "  make logs           logs Docker ZoneForge (tous)"
+  echo "  make logs-api       logs API seul"
+else
+  echo "  make logs           logs Docker infra (postgres/redis)"
+  echo "  make dev            logs api/worker/web dans ce terminal"
+  echo "  make up-full        stack 100% Docker (puis make logs)"
+fi
 echo ""
 
+# Code sortie
 exit_code=0
-if [ "$RUNNING" -lt "$EXPECTED" ]; then
+if [ "$DOCKER_UP" -lt 2 ]; then
   exit_code=1
+fi
+if ! http_ok "$HEALTH_URL"; then
+  # en mode up (infra seule) API down est attendu — pas d'échec
+  if is_hybrid_mode && [ "$MODE" = "up" ]; then
+    :
+  else
+    exit_code=1
+  fi
 fi
 exit $exit_code
