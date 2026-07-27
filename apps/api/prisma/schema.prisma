@@ -1,0 +1,313 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProviderKind {
+  ovh
+  npm
+  docker
+  portainer
+}
+
+enum DnsRecordType {
+  A
+  AAAA
+  CNAME
+  MX
+  TXT
+  SRV
+  NS
+  CAA
+}
+
+enum TemplateKind {
+  container
+  stack
+}
+
+enum DeploymentStatus {
+  pending
+  running
+  succeeded
+  failed
+  rolled_back
+  dry_run
+}
+
+enum AuditAction {
+  create
+  update
+  delete
+  sync
+  publish
+  login
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  role         String   @default("admin")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  auditEvents  AuditEvent[]
+}
+
+model Environment {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  credentials    ProviderCredential[]
+  domains        Domain[]
+  containers     Container[]
+  stacks         Stack[]
+  networks       Network[]
+  volumes        Volume[]
+  images         Image[]
+  deployments    Deployment[]
+  bindings       ServiceBinding[]
+  proxyHosts     ProxyHost[]
+}
+
+model ProviderCredential {
+  id            String       @id @default(cuid())
+  environmentId String
+  kind          ProviderKind
+  name          String
+  /// AES-GCM encrypted JSON blob (appKey, appSecret, consumerKey, token, etc.)
+  secretCipher  String
+  secretIv      String
+  secretTag     String
+  meta          Json?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, kind, name])
+  @@index([environmentId, kind])
+}
+
+model Domain {
+  id            String   @id @default(cuid())
+  environmentId String
+  name          String
+  providerRef   String?
+  zoneName      String?
+  nameservers   String[]
+  hosted        Boolean  @default(true)
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  records     DnsRecord[]
+  bindings    ServiceBinding[]
+
+  @@unique([environmentId, name])
+}
+
+model DnsRecord {
+  id           String        @id @default(cuid())
+  domainId     String
+  providerRef  String?
+  type         DnsRecordType
+  name         String
+  value        String
+  ttl          Int           @default(3600)
+  priority     Int?
+  lastSyncedAt DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  domain   Domain           @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  bindings ServiceBinding[]
+
+  @@index([domainId, type, name])
+}
+
+model ProxyHost {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  domainNames   String[]
+  forwardHost   String
+  forwardPort   Int
+  forwardScheme String   @default("http")
+  sslEnabled    Boolean  @default(false)
+  certificateId String?
+  enabled       Boolean  @default(true)
+  meta          Json?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment      @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  bindings    ServiceBinding[]
+
+  @@index([environmentId])
+}
+
+model Container {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  name          String
+  image         String?
+  status        String?
+  ports         Json?
+  labels        Json?
+  networkIds    String[]
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment      @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  bindings    ServiceBinding[]
+
+  @@unique([environmentId, name])
+}
+
+model Stack {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  name          String
+  compose       String?
+  status        String?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment      @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  bindings    ServiceBinding[]
+
+  @@unique([environmentId, name])
+}
+
+model Network {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  name          String
+  driver        String?
+  meta          Json?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, name])
+}
+
+model Volume {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  name          String
+  driver        String?
+  meta          Json?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@unique([environmentId, name])
+}
+
+model Image {
+  id            String   @id @default(cuid())
+  environmentId String
+  providerRef   String?
+  name          String
+  tags          String[]
+  sizeBytes     BigInt?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@index([environmentId, name])
+}
+
+model Template {
+  id          String       @id @default(cuid())
+  slug        String       @unique
+  type        TemplateKind
+  name        String
+  category    String
+  description String?
+  icon        String?
+  definition  Json
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model ServiceBinding {
+  id            String   @id @default(cuid())
+  environmentId String
+  name          String
+  domainId      String?
+  dnsRecordId   String?
+  proxyHostId   String?
+  containerId   String?
+  stackId       String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  environment Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  domain      Domain?     @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  dnsRecord   DnsRecord?  @relation(fields: [dnsRecordId], references: [id], onDelete: SetNull)
+  proxyHost   ProxyHost?  @relation(fields: [proxyHostId], references: [id], onDelete: SetNull)
+  container   Container?  @relation(fields: [containerId], references: [id], onDelete: SetNull)
+  stack       Stack?      @relation(fields: [stackId], references: [id], onDelete: SetNull)
+  deployments Deployment[]
+
+  @@unique([environmentId, name])
+}
+
+model Deployment {
+  id            String           @id @default(cuid())
+  environmentId String
+  bindingId     String?
+  status        DeploymentStatus @default(pending)
+  dryRun        Boolean          @default(false)
+  request       Json
+  result        Json?
+  error         String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  environment Environment     @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  binding     ServiceBinding? @relation(fields: [bindingId], references: [id], onDelete: SetNull)
+
+  @@index([environmentId, status])
+}
+
+model AuditEvent {
+  id        String      @id @default(cuid())
+  userId    String?
+  action    AuditAction
+  resource  String
+  resourceId String?
+  payload   Json?
+  ip        String?
+  createdAt DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([resource, createdAt])
+}

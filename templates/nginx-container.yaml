@@ -1,0 +1,12 @@
+id: nginx-container
+type: container
+name: Nginx
+image: nginx:stable
+category: web
+ports:
+  - "80:80"
+volumes:
+  - "./data:/usr/share/nginx/html"
+env: []
+healthcheck:
+  test: ["CMD", "curl", "-f", "http://localhost"]

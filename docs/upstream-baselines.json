@@ -1,0 +1,35 @@
+{
+  "updatedAt": "2026-07-27",
+  "watch": [
+    {
+      "name": "OVH Node SDK",
+      "repo": "ovh/node-ovh",
+      "baseline": "3.0.6",
+      "notes": "Package npm @ovhcloud/node-ovh — DNS /me /domain"
+    },
+    {
+      "name": "Nginx Proxy Manager",
+      "repo": "NginxProxyManager/nginx-proxy-manager",
+      "baseline": "v2.15.1",
+      "notes": "API /api/tokens, /api/nginx/proxy-hosts, certificates, users"
+    },
+    {
+      "name": "Portainer CE",
+      "repo": "portainer/portainer",
+      "baseline": "2.39.5",
+      "notes": "API gateway /api/endpoints/{id}/docker + stacks/users"
+    },
+    {
+      "name": "Docker Engine (Moby)",
+      "repo": "moby/moby",
+      "baseline": "docker-v29.6.2",
+      "notes": "Surface Engine via Portainer gateway"
+    },
+    {
+      "name": "NestJS",
+      "repo": "nestjs/nest",
+      "baseline": "v11.1.28",
+      "notes": "ZoneForge pinne Nest 10 pour l’instant — remonter si breaking docs API"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "zoneforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Control plane unifié OVH DNS + Nginx Proxy Manager + Docker",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @zoneforge/api --filter @zoneforge/worker --filter @zoneforge/web dev",
+    "dev:api": "pnpm --filter @zoneforge/api dev",
+    "dev:worker": "pnpm --filter @zoneforge/worker dev",
+    "dev:web": "pnpm --filter @zoneforge/web dev",
+    "build": "pnpm -r --filter @zoneforge/types --filter @zoneforge/api --filter @zoneforge/worker --filter @zoneforge/web build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @zoneforge/api prisma:generate",
+    "db:migrate": "pnpm --filter @zoneforge/api prisma:migrate",
+    "db:seed": "pnpm --filter @zoneforge/api prisma:seed",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2"
+  }
+}

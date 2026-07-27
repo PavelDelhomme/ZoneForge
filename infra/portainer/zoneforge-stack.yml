@@ -1,0 +1,68 @@
+# Portainer stack — deploy ZoneForge from Git
+# Attach this file in Portainer > Stacks > Add stack > Repository
+
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: zoneforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: zoneforge
+    volumes:
+      - zoneforge_pg:/var/lib/postgresql/data
+    networks:
+      - zoneforge
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    networks:
+      - zoneforge
+    restart: unless-stopped
+
+  api:
+    image: ${ZONEFORGE_API_IMAGE:-zoneforge-api:latest}
+    environment:
+      DATABASE_URL: postgresql://zoneforge:${POSTGRES_PASSWORD}@postgres:5432/zoneforge?schema=public
+      REDIS_HOST: redis
+      JWT_SECRET: ${JWT_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      API_PORT: 4000
+      CORS_ORIGIN: ${CORS_ORIGIN}
+    networks:
+      - zoneforge
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  worker:
+    image: ${ZONEFORGE_WORKER_IMAGE:-zoneforge-worker:latest}
+    environment:
+      REDIS_HOST: redis
+    networks:
+      - zoneforge
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  web:
+    image: ${ZONEFORGE_WEB_IMAGE:-zoneforge-web:latest}
+    environment:
+      API_URL: http://api:4000
+    networks:
+      - zoneforge
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+
+networks:
+  zoneforge:
+    driver: bridge
+
+volumes:
+  zoneforge_pg:
