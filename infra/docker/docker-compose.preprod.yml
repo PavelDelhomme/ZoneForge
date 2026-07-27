@@ -1,0 +1,96 @@
+# Preprod = stack complète (comme prod) avec project name dédié
+# Ports / secrets via .env racine
+
+name: zoneforge-preprod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    env_file:
+      - ../../.env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-zoneforge}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoneforge}
+      POSTGRES_DB: ${POSTGRES_DB:-zoneforge}
+    volumes:
+      - zoneforge_preprod_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [zoneforge]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - zoneforge_preprod_redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [zoneforge]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.api
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-zoneforge}:${POSTGRES_PASSWORD:-zoneforge}@postgres:5432/${POSTGRES_DB:-zoneforge}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      API_PORT: 4000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-4000}:4000"
+    restart: unless-stopped
+    networks: [zoneforge]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.worker
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [zoneforge]
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.web
+    environment:
+      NODE_ENV: production
+      API_URL: http://api:4000
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+    networks: [zoneforge]
+
+networks:
+  zoneforge:
+    driver: bridge
+
+volumes:
+  zoneforge_preprod_pg:
+  zoneforge_preprod_redis:

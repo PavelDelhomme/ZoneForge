@@ -40,3 +40,4 @@ tmp
 .cache
 upstream-report.md
 apps/api/.env
+.zoneforge-stack-mode

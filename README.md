@@ -22,9 +22,27 @@
 
 ```bash
 cp .env.example .env
-make bootstrap
-make dev
+make init          # env + deps + postgres/redis + migrate + seed
+make up-dev        # infra + seed, prêt pour apps locales
+make dev           # api :4000 · worker · web :3000
+# ou stack Docker complète :
+make up-full
 ```
+
+### Commandes Make (style JobbingTrack)
+
+| Commande | Rôle |
+|---|---|
+| `make init` | Première installation |
+| `make up` | Postgres + Redis |
+| `make up-full` | Stack Docker complète (api/worker/web) |
+| `make up-dev` | Infra + migrate/seed → prêt pour `make dev` |
+| `make up-preprod` | Stack préprod Docker |
+| `make upgrade-to-prod` | Switch vers full/prod |
+| `make upgrade-to-dev` | Switch vers infra + apps locales |
+| `make status` / `status-watch` | État des services |
+| `make logs` / `logs-api`… | Logs live (reconnexion auto) |
+| `make down` / `make stop` | Arrêt |
 
 - UI http://localhost:3000  
 - Swagger http://localhost:4000/api/docs  
