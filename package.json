@@ -23,7 +23,7 @@
     "email:recap": "node scripts/send-recap-email.mjs"
   },
   "devDependencies": {
-    "nodemailer": "^6.9.16",
+    "nodemailer": "^9.0.3",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2"
   }
